@@ -552,7 +552,7 @@ const GQA={ca:/^carry(?!.*(deviation|side|lateral|offline|abweich))/,to:/^total(
 const GQU={imp:['Yards · mph · Fuß',{d:.9144,h:.3048,v:1.609344}],mm:['Meter · mph',{d:1,h:1,v:1.609344}],mk:['Meter · km/h',{d:1,h:1,v:1}],ms:['Meter · m/s',{d:1,h:1,v:3.6}]};
 const GQC=['Driver','3er-Holz','5er-Holz','7er-Holz','3er-Hybrid','4er-Hybrid','5er-Hybrid','3er','4er','5er','6er','7er','8er','9er','PW','GW','SW','LW','Putter'];
 const gqE=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-let gqP=null,gqSel=null;
+let gqP=null,gqSel=null,gqQ=[],gqB=null;
 function gqCSV(t){t=t.replace(/^\uFEFF/,'');const h=t.slice(0,2000),n=c=>(h.split(c).length-1),dl=n(';')>n(',')?';':n('\t')>n(',')?'\t':',';const R=[];let row=[],c='',q=false;
 for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}else if(ch==='"')q=true;else if(ch===dl){row.push(c);c=''}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;row.push(c);R.push(row);row=[];c=''}else c+=ch}
 if(c||row.length){row.push(c);R.push(row)}return R.map(r=>r.map(x=>x.trim()))}
@@ -578,22 +578,37 @@ if(!(key in gi)){gi[key]=G.length;G.push({l,m:mo,c:gqClub(l),s:[]})}
 const v={};for(const f of GQF){const x=H[f[0]]!=null?gqNum(r[H[f[0]]]):null;v[f[0]]=x==null||(f[3]&&x===0)?null:x}
 G[gi[key]].s.push({d:H._d!=null?gqDate(r[H._d]):null,t:H._t!=null?gqTime(r[H._t]):H._d!=null?gqTime(r[H._d]):'',v})}
 return {G,u}}
-function gqFile(f){if(!f)return;f.text().then(t=>{const p=gqParse(t);if(!p.G.length){toast('Keine Schläge in der Datei gefunden',2500);return}
-const ds=p.G.flatMap(g=>g.s.map(s=>s.d)).filter(Boolean).sort();gqP={f:f.name,G:p.G,u:p.u||'imp',d:ds[0]||(f.lastModified?ymd(new Date(f.lastModified)):T(0))};gqPrev()}).catch(()=>toast('Datei nicht lesbar'))}
+/* Mehrere Dateien auf einmal: alle lesen, dann nacheinander in der Vorschau zeigen (gqQ = Warteschlange, gqB = Zähler des Durchgangs) */
+function gqFiles(fl){const F=[...(fl||[])];if(!F.length)return;Promise.all(F.map(f=>f.text().then(t=>{const p=gqParse(t);if(!p.G.length)return null;
+const ds=p.G.flatMap(g=>g.s.map(s=>s.d)).filter(Boolean).sort();return {f:f.name,G:p.G,u:p.u||'imp',d:ds[0]||(f.lastModified?ymd(new Date(f.lastModified)):T(0))}}).catch(()=>null))).then(P=>{const ok=P.filter(Boolean);
+if(!ok.length){toast(F.length>1?'In keiner Datei wurden Schläge gefunden':'Keine Schläge in der Datei gefunden',2500);return}
+ok.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);gqB={N:ok.length,i:0,n:0,s:0,dup:0,skip:0,bad:F.length-ok.length,ld:null};gqQ=ok;gqNext()})}
+function gqFile(f){if(f)gqFiles([f])}
+function gqNext(){if(gqQ.length){gqP=gqQ.shift();gqB.i++;gqPrev();return}gqEnd()}
+function gqEnd(){const b=gqB;gqP=null;gqQ=[];gqB=null;const o=$('ov4');if(o)o.remove();if(!b)return;
+if(b.s){dt='gq';gqSel=null;if(b.ld&&!inPer(b.ld,dper,0))dper=365;render()}
+const m=[];if(b.s)m.push(b.n+' Schläge aus '+b.s+(b.s===1?' Session':' Sessions')+' importiert');else m.push('Nichts importiert');
+if(b.dup)m.push(b.dup+(b.dup===1?' Datei war':' Dateien waren')+' schon importiert');if(b.skip)m.push(b.skip+' übersprungen');if(b.bad)m.push(b.bad+(b.bad===1?' Datei':' Dateien')+' ohne erkennbare Schläge');toast(m.join(' · '),b.N>1||b.bad?4000:1500)}
+/* Kennung einer Session für die Duplikat-Erkennung (gleiches Datum, erste Uhrzeit, Ballanzahl, erster Carry) */
+function gqHash(p,G){const s0=G[0].s[0];return [p.d,s0.t,G.reduce((t,g)=>t+g.s.length,0),s0.v.ca].join('|')}
+const gqDup=p=>{const G=p.G.filter(g=>g.c&&g.s.length);return G.length&&(D.gq||[]).some(x=>x.h===gqHash(p,G))};
 function gqPrev(){let o=$('ov4');if(!o){o=document.createElement('div');o.id='ov4';o.className='ov';document.body.append(o)}const p=gqP,k=GQU[p.u][1].d,n=p.G.reduce((t,g)=>t+g.s.length,0);
 const opt=g=>(GQC.includes(g.c)?GQC:[g.c].concat(GQC)).map(c=>`<option${c===g.c?' selected':''}>${gqE(c)}</option>`).join('')+`<option value=""${g.c?'':' selected'}>nicht importieren</option>`;
-o.innerHTML=`<div class="mod" style="--c:${DD}"><button class="x" onclick="gqP=null;$('ov4').remove()" aria-label="Schließen">✕</button><h2>Launchmonitor-Import</h2><p class="sub">${gqE(p.f)} · ${n} Schläge in ${p.G.length} ${p.G.length===1?'Block':'Blöcken'}</p>
+o.innerHTML=`<div class="mod" style="--c:${DD}"><button class="x" onclick="gqEnd()" aria-label="Schließen">✕</button><h2>Launchmonitor-Import</h2><p class="sub">${gqB&&gqB.N>1?'<b>Datei '+gqB.i+' von '+gqB.N+'</b> · ':''}${gqE(p.f)} · ${n} Schläge in ${p.G.length} ${p.G.length===1?'Block':'Blöcken'}</p>
 <div class="g"><label>Datum<input type="date" value="${p.d}" onchange="gqP.d=this.value||gqP.d"></label><label>Einheiten in der Datei<select onchange="gqP.u=this.value;gqPrev()">${Object.entries(GQU).map(([x,v])=>`<option value="${x}"${x===p.u?' selected':''}>${v[0]}</option>`).join('')}</select></label></div>
 <table class="tbl nw"><tr><th>In der Datei</th><th>Bälle</th><th>Ø Carry</th><th>Schläger in der App</th></tr>${p.G.map((g,i)=>{const c=avg(g.s.map(s=>s.v.ca).filter(x=>x!=null))*k;return `<tr><td>${gqE(g.l)}${g.m?'<br><small>'+gqE(g.m)+'</small>':''}</td><td>${g.s.length}</td><td>${gqFmt('ca',c)}</td><td><select style="min-width:110px" onchange="gqP.G[${i}].c=this.value">${opt(g)}</select></td></tr>`}).join('')}</table>
 <p class="sub">Ø Carry ist schon umgerechnet. Wirkt der Wert unplausibel, stimmen die Einheiten nicht: In FSX unter Einstellungen → Sprache und Einheiten nachsehen. Fehlende Schlägerdaten (0,0) werden ignoriert.</p>
-<button class="btn" onclick="gqSave()">Importieren</button></div>`}
+${gqDup(p)?'<p class="sub" style="color:#d9822b"><b>Diese Session ist schon importiert.</b></p>':''}<button class="btn" onclick="gqSave()">${gqDup(p)?'Trotzdem importieren':'Importieren'}</button>${gqB&&gqB.N>1?`<button class="btn s" onclick="gqB.skip++;gqNext()">Überspringen</button>${gqQ.length?`<button class="btn s" onclick="gqAll()">${gqQ.length===1?'Beide Dateien importieren':'Diese und alle '+gqQ.length+' weiteren importieren'}</button><p class="sub">Beim Import aller Dateien werden die Schläger wie vorgeschlagen zugeordnet und schon importierte Sessions übersprungen.</p>`:''}`:''}</div>`}
 const gqR=(f,x)=>x==null?null:f==='sm'?Math.round(x*100)/100:f==='bk'||f==='ss'||f==='sp'?Math.round(x):Math.round(x*10)/10;
-function gqSave(){const p=gqP,U=GQU[p.u][1],G=p.G.filter(g=>g.c&&g.s.length);if(!G.length){toast('Kein Schläger zum Importieren');return}
-const k=GQF.map(f=>f[0]).filter(f=>G.some(g=>g.s.some(s=>s.v[f]!=null))),s0=G[0].s[0],h=[p.d,s0.t,G.reduce((t,g)=>t+g.s.length,0),s0.v.ca].join('|');
-D.gq=D.gq||[];if(D.gq.some(x=>x.h===h)&&!confirm('Diese Session ist schon importiert. Trotzdem noch einmal importieren?'))return;
+/* Eine Datei speichern; dup: 1 = trotzdem importieren, 0 = Duplikat überspringen */
+function gqPut(p,dup){const U=GQU[p.u][1],G=p.G.filter(g=>g.c&&g.s.length);if(!G.length)return 'none';
+const k=GQF.map(f=>f[0]).filter(f=>G.some(g=>g.s.some(s=>s.v[f]!=null))),h=gqHash(p,G);
+D.gq=D.gq||[];if(!dup&&D.gq.some(x=>x.h===h))return 'dup';
 const sc=f=>{const t=(GQF.find(x=>x[0]===f)||[])[2];return t==='d'?U.d:t==='h'?U.h:t==='v'?U.v:1};
 D.gq.push({id:uid(),d:p.d,f:p.f,h,k,b:G.map(g=>({c:g.c,m:g.m,l:g.l,s:g.s.map(s=>[s.t].concat(k.map(f=>gqR(f,s.v[f]==null?null:s.v[f]*sc(f)))))}))});
-const n=G.reduce((t,g)=>t+g.s.length,0);save();gqP=null;$('ov4').remove();dt='gq';gqSel=null;if(!inPer(p.d,dper,0))dper=365;render();toast(n+' Schläge importiert')}
+const n=G.reduce((t,g)=>t+g.s.length,0);gqB.n+=n;gqB.s++;if(!gqB.ld||p.d>gqB.ld)gqB.ld=p.d;save();return 'ok'}
+function gqSave(){const p=gqP;if(!p.G.some(g=>g.c&&g.s.length)){toast('Kein Schläger zum Importieren');return}gqPut(p,1);gqNext()}
+function gqAll(){[gqP].concat(gqQ).forEach(p=>{const r=gqPut(p,0);if(r==='dup')gqB.dup++;else if(r==='none')gqB.skip++});gqQ=[];gqEnd()}
 function gqDel(id){if(!confirm('Diese Launchmonitor-Session löschen?'))return;D.gq=(D.gq||[]).filter(s=>s.id!==id);save();render()}
 /* Anzeige: metrisch (m, km/h) oder Yards/mph, Wahl in D.gqu */
 function gqFmt(f,x,sg){if(x==null||isNaN(x))return '–';const t=(GQF.find(y=>y[0]===f)||[])[2],y=D.gqu==='y',v=t==='d'?(y?x/.9144:x):t==='h'?(y?x/.3048:x):t==='v'?(y?x/1.609344:x):x,u=t==='d'?(y?' yd':' m'):t==='h'?(y?' ft':' m'):t==='v'?(y?' mph':' km/h'):t==='a'?'°':t==='r'?' rpm':'';
@@ -650,7 +665,7 @@ g+=`<line x1="170" x2="170" y1="20" y2="290" stroke="#fff" opacity=".5"/><text x
 Q.forEach(p=>{g+=dot(X(p[0]),Y(p[1]),'#fff',3.5)});const mx=avg(Q.map(p=>p[0])),my=avg(cs);g+=`<path d="M${X(mx)-7} ${Y(my)}h14M${X(mx)} ${Y(my)-7}v14" stroke="#ffd23f" stroke-width="2.5"/>`;return svgW('0 0 340 300',g)}
 function dGq(){const S=(D.gq||[]).filter(s=>inPer(s.d,dper,0)&&gqOn(s)),G=gqGroups(1),N=G.reduce((t,g)=>t+g.n,0),mx=Math.max(1,...G.map(g=>g.n)),y=D.gqu==='y';
 if(gqSel&&!G.some(g=>g.key===gqSel))gqSel=null;const sg=G.find(g=>g.key===gqSel);
-let h=`<div class="card" style="--c:${DD}"><h2>Daten ${lmN()?"vom "+gqE(lmN()):"vom Launchmonitor"} importieren</h2>${lmSel()}<p class="sub">${lmFS()?"CSV-Export aus FSX (Analyse → Export → CSV) hier laden.":"CSV-Export deiner Launchmonitor-Software hier laden. Getestet ist das Foresight-Format; andere Tabellen mit Spalten wie Club, Carry und Ball Speed funktionieren meist auch."} Erkannt werden Schläger, Carry, Gesamt, Seitlich, Ballspeed, Spin, Abflug- und Landewinkel und, wenn vorhanden, die Schlägerdaten.</p><label>CSV-Datei wählen<input type="file" accept=".csv,text/csv,text/plain,text/comma-separated-values" onchange="gqFile(this.files[0]);this.value=''"></label>
+let h=`<div class="card" style="--c:${DD}"><h2>Daten ${lmN()?"vom "+gqE(lmN()):"vom Launchmonitor"} importieren</h2>${lmSel()}<p class="sub">${lmFS()?"CSV-Export aus FSX (Analyse → Export → CSV) hier laden.":"CSV-Export deiner Launchmonitor-Software hier laden. Getestet ist das Foresight-Format; andere Tabellen mit Spalten wie Club, Carry und Ball Speed funktionieren meist auch."} Erkannt werden Schläger, Carry, Gesamt, Seitlich, Ballspeed, Spin, Abflug- und Landewinkel und, wenn vorhanden, die Schlägerdaten.</p><label>CSV-Dateien wählen (auch mehrere)<input type="file" multiple accept=".csv,text/csv,text/plain,text/comma-separated-values" onchange="gqFiles(this.files);this.value=''"></label>
 <div class="chips"><button class="chip" style="--c:var(--ink)" aria-pressed="${!y}" onclick="D.gqu='m';save();render()">Meter · km/h</button><button class="chip" style="--c:var(--ink)" aria-pressed="${y}" onclick="D.gqu='y';save();render()">Yards · mph</button></div></div>`;
 if(!G.length)return h+`<div class="card">${noData}</div>`;
 h+=`<div class="tg"><div class="tl"><div class="tlh">Bälle gesamt</div><div class="tlv">${N}</div></div><div class="tl"><div class="tlh">Sessions</div><div class="tlv">${S.length}</div></div></div>`;
